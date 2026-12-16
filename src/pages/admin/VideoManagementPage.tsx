@@ -138,8 +138,16 @@ const VideoManagementPage = () => {
         if (error) throw error
         toast.success('Video updated!')
       } else {
+        // Place the new video at the end of its category by giving it the
+        // next sort_order (max existing in the same category, plus one).
+        // Use ?? 0 so a legitimate sort_order of 0 is respected.
+        const nextSortOrder =
+          videos
+            .filter((v) => v.category === payload.category)
+            .reduce((max, v) => Math.max(max, v.sort_order ?? 0), 0) + 1
         const { error } = await supabase.from('videos').insert({
           ...payload,
+          sort_order: nextSortOrder,
           uploaded_by: profile?.id,
         })
         if (error) throw error
@@ -205,20 +213,19 @@ const VideoManagementPage = () => {
     
     const newIndex = direction === 'up' ? currentIndex - 1 : currentIndex + 1
     if (newIndex < 0 || newIndex >= categoryVideos.length) return
-    
-    const video1 = categoryVideos[currentIndex]
-    const video2 = categoryVideos[newIndex]
-    
+
     try {
-      // Swap sort_order values
-      const order1 = (video1 as any).sort_order || currentIndex
-      const order2 = (video2 as any).sort_order || newIndex
-      
-      await Promise.all([
-        supabase.from('videos').update({ sort_order: order2 } as any).eq('id', video1.id),
-        supabase.from('videos').update({ sort_order: order1 } as any).eq('id', video2.id),
-      ])
-      
+      // Move the video within the category, then renumber every row so the
+      // whole category gets consistent sort_order values (mirrors setVideoOrder).
+      const reorderedVideos = [...categoryVideos]
+      const [movedVideo] = reorderedVideos.splice(currentIndex, 1)
+      reorderedVideos.splice(newIndex, 0, movedVideo)
+
+      const updates = reorderedVideos.map((video, index) =>
+        supabase.from('videos').update({ sort_order: index + 1 } as any).eq('id', video.id)
+      )
+
+      await Promise.all(updates)
       await fetchVideos()
       toast.success('Video order updated')
     } catch (error) {
